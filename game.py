@@ -1,3 +1,5 @@
+import json
+import os
 import sys
 import pygame
 from pygame.locals import *
@@ -9,7 +11,8 @@ from android_lifecycle import LifecycleManager, is_back_event, is_edge_touch
 
 
 class Game:
-    """Main Game Loop and State Manager."""
+    """Main Game Loop and State Manager with unique retro pixel-sky menus."""
+
     def __init__(self):
         pygame.init()
         self.clock = pygame.time.Clock()
@@ -22,55 +25,208 @@ class Game:
         self.assets = Assets()
         self.assets.load_statics()
 
+        self.settings_path = os.path.join(os.path.expanduser("~"), ".flappy_settings.json")
+        self.settings = self._load_settings()
+
         self.bird = None
         self.ground = None
         self.pipes = []
         self.score = 0
         self.ground_crash = False
-        self.lifecycle = LifecycleManager(has_audio=True)
+        self._buttons = {}
+        self._title_font = pygame.font.Font(None, 48)
+        self._btn_font = pygame.font.Font(None, 28)
+        self._small_font = pygame.font.Font(None, 22)
+
+        self.lifecycle = LifecycleManager(
+            has_audio=True,
+            on_pause=self._save_settings,
+            on_volume_scale=lambda _s: self._apply_audio(),
+        )
+        self._apply_audio()
+
+    def _load_settings(self):
+        defaults = {'sound': True, 'mode': 'CLASSIC', 'best': 0}
+        try:
+            if os.path.exists(self.settings_path):
+                with open(self.settings_path, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                    if 'sound' in data: defaults['sound'] = bool(data['sound'])
+                    if data.get('mode') in ('CLASSIC', 'EASY'): defaults['mode'] = data['mode']
+                    if isinstance(data.get('best'), int): defaults['best'] = data['best']
+        except Exception:
+            pass
+        return defaults
+
+    def _save_settings(self):
+        try:
+            with open(self.settings_path, 'w', encoding='utf-8') as f:
+                json.dump(self.settings, f)
+        except Exception:
+            pass
+
+    def _apply_audio(self):
+        base = 1.0 if self.settings.get('sound', True) else 0.0
+        duck = self.lifecycle.volume_scale if hasattr(self, 'lifecycle') else 1.0
+        vol = max(0.0, min(1.0, base * duck))
+        for snd in self.assets.sounds.values():
+            try:
+                snd.set_volume(vol)
+            except Exception:
+                pass
 
     def _is_valid_game_touch(self, event):
-        """
-        Accept only touches inside the active playfield (above the ground/bottom
-        Android navigation-bar gesture zone and below the top status bar zone).
-        """
+        """Accept only touches inside the active playfield (above nav bar gesture zone)."""
         if is_edge_touch(event, bottom_margin=0.13, top_margin=0.04):
             return False
-        # Also keep taps strictly inside the logical sky/pipe game area (above BASEY)
         py = event.y * Config.SCREENHEIGHT
-        if py < 0 or py > Config.BASEY:
-            return False
-        return True
+        return 0 <= py <= Config.BASEY
+
+    def _draw_pixel_btn(self, label, rect, bg=(247, 196, 56), border=(60, 44, 24), text_col=(50, 34, 16)):
+        pygame.draw.rect(self.screen, border, rect.move(0, 3), 0, 6)
+        pygame.draw.rect(self.screen, bg, rect, 0, 6)
+        pygame.draw.rect(self.screen, border, rect, 2, 6)
+        txt = self._btn_font.render(label, True, text_col)
+        self.screen.blit(txt, txt.get_rect(center=rect.center))
+        self._buttons[label] = rect
+
+    def _quit(self):
+        self._save_settings()
+        self.lifecycle.shutdown()
+        pygame.quit()
+        sys.exit()
+
+    def _tap_button(self, px, py):
+        for label, rect in list(self._buttons.items()):
+            if rect.inflate(10, 10).collidepoint(px, py):
+                return label
+        return None
+
+    def state_main_menu(self):
+        """Retro pixel-sky Main Menu with PLAY, SETTINGS, and QUIT."""
+        self.bird = Bird(self.assets)
+        self.ground = Ground(self.assets)
+        self.score = 0
+        accum = 0.0
+        step = 1.0 / 30.0
+        in_settings = False
+
+        def draw():
+            self.screen.blit(self.assets.images['background'], (0, 0))
+            self.bird.draw(self.screen, mode="menu")
+            self.ground.draw(self.screen)
+            cx = Config.SCREENWIDTH // 2
+            self._buttons.clear()
+
+            if in_settings:
+                card = pygame.Rect(cx - 122, 92, 244, 290)
+                pygame.draw.rect(self.screen, (222, 216, 149), card, 0, 10)
+                pygame.draw.rect(self.screen, (84, 56, 30), card, 3, 10)
+                t = self._title_font.render("SETTINGS", True, (74, 48, 22))
+                self.screen.blit(t, t.get_rect(center=(cx, 128)))
+                self._draw_pixel_btn(f"SOUND: {'ON' if self.settings['sound'] else 'OFF'}", pygame.Rect(cx - 102, 162, 204, 42))
+                self._draw_pixel_btn(f"MODE: {self.settings['mode']}", pygame.Rect(cx - 102, 216, 204, 42), bg=(116, 198, 78))
+                self._draw_pixel_btn(f"RESET BEST ({self.settings['best']})", pygame.Rect(cx - 102, 270, 204, 42), bg=(232, 122, 82), text_col=(255, 255, 255))
+                self._draw_pixel_btn("BACK", pygame.Rect(cx - 72, 326, 144, 40), bg=(190, 180, 140))
+            else:
+                sh = self._title_font.render("FLAPPY BOX", True, (50, 34, 16))
+                fg = self._title_font.render("FLAPPY BOX", True, (255, 244, 150))
+                tr = fg.get_rect(center=(cx, 92))
+                self.screen.blit(sh, tr.move(3, 3))
+                self.screen.blit(fg, tr)
+                best_s = self._small_font.render(f"BEST: {self.settings['best']}", True, (255, 255, 255))
+                self.screen.blit(best_s, best_s.get_rect(center=(cx, 128)))
+                self._draw_pixel_btn("PLAY", pygame.Rect(cx - 92, 196, 184, 46), bg=(116, 198, 78))
+                self._draw_pixel_btn("SETTINGS", pygame.Rect(cx - 92, 256, 184, 46), bg=(247, 196, 56))
+                self._draw_pixel_btn("QUIT", pygame.Rect(cx - 92, 316, 184, 46), bg=(232, 98, 76), text_col=(255, 255, 255))
+
+        while True:
+            res = self.lifecycle.wait_if_paused(self.screen, self.clock, redraw_fn=draw)
+            if res == 'quit':
+                self._quit()
+            if res == 'resumed':
+                accum = 0.0
+
+            for event in pygame.event.get():
+                if self.lifecycle.handle_event(event):
+                    continue
+                if event.type == QUIT:
+                    self._quit()
+                if is_back_event(event):
+                    if in_settings:
+                        in_settings = False
+                    else:
+                        self._quit()
+                tap_pos = None
+                if event.type == FINGERUP and not is_edge_touch(event, bottom_margin=0.08, top_margin=0.03):
+                    tap_pos = (event.x * Config.SCREENWIDTH, event.y * Config.SCREENHEIGHT)
+                elif event.type == MOUSEBUTTONUP and not getattr(event, 'touch', False):
+                    tap_pos = event.pos
+                if tap_pos:
+                    hit = self._tap_button(*tap_pos)
+                    if in_settings:
+                        if hit and hit.startswith("SOUND:"):
+                            self.settings['sound'] = not self.settings['sound']
+                            self._apply_audio()
+                            self._save_settings()
+                        elif hit and hit.startswith("MODE:"):
+                            self.settings['mode'] = 'EASY' if self.settings['mode'] == 'CLASSIC' else 'CLASSIC'
+                            self._save_settings()
+                        elif hit and hit.startswith("RESET BEST"):
+                            self.settings['best'] = 0
+                            self._save_settings()
+                        elif hit == "BACK":
+                            in_settings = False
+                    else:
+                        if hit == "PLAY":
+                            self.assets.sounds['wing'].play()
+                            return
+                        elif hit == "SETTINGS":
+                            in_settings = True
+                        elif hit == "QUIT":
+                            self._quit()
+
+            accum += min(0.05, self.clock.tick(60) / 1000.0)
+            while accum >= step:
+                self.bird.update_menu()
+                self.ground.update(speed=4)
+                accum -= step
+
+            draw()
+            pygame.display.update()
 
     def check_input(self):
-        """Checks for lifecycle, quit, or valid in-game jump events."""
+        """Checks for lifecycle, pause, quit, or valid in-game jump events."""
         for event in pygame.event.get():
             if self.lifecycle.handle_event(event):
                 continue
-            if event.type == QUIT or is_back_event(event):
-                self.lifecycle.shutdown()
-                pygame.quit()
-                sys.exit()
+            if event.type == QUIT:
+                self._quit()
+            if is_back_event(event):
+                return 'back'
             if event.type == KEYDOWN and event.key in (K_SPACE, K_UP):
-                return True
+                return 'flap'
             if event.type == MOUSEBUTTONDOWN and not getattr(event, 'touch', False):
+                if self._buttons.get('II') and self._buttons['II'].inflate(10, 10).collidepoint(event.pos):
+                    return 'pause'
                 if 0 <= event.pos[1] <= Config.BASEY:
-                    return True
+                    return 'flap'
             if event.type == FINGERDOWN:
+                px = event.x * Config.SCREENWIDTH
+                py = event.y * Config.SCREENHEIGHT
+                if self._buttons.get('II') and self._buttons['II'].inflate(14, 14).collidepoint(px, py):
+                    return 'pause'
                 if self._is_valid_game_touch(event):
-                    return True
-        return False
+                    return 'flap'
+        return None
 
     @staticmethod
     def pixel_collision(rect1, rect2, mask1, mask2):
-        """Checks if two overlapping rects have colliding alpha pixels."""
         rect = rect1.clip(rect2)
         if rect.width == 0 or rect.height == 0:
             return False
-
         x1, y1 = rect.x - rect1.x, rect.y - rect1.y
         x2, y2 = rect.x - rect2.x, rect.y - rect2.y
-
         for x in range(rect.width):
             for y in range(rect.height):
                 if mask1[x1 + x][y1 + y] and mask2[x2 + x][y2 + y]:
@@ -78,33 +234,21 @@ class Game:
         return False
 
     def check_crash(self):
-        """Detects if bird has collided with the floor or pipes."""
         if self.bird.y + self.bird.height >= Config.BASEY - 1:
             return True, True
-
         bird_rect = pygame.Rect(self.bird.x, self.bird.y, self.bird.width, self.bird.height)
         bird_mask = self.assets.hitmasks['player'][self.bird.index]
-
         for pipe in self.pipes:
             u_rect = pygame.Rect(pipe.x, pipe.top_y, pipe.width, pipe.height)
             l_rect = pygame.Rect(pipe.x, pipe.bottom_y, pipe.width, pipe.height)
-
-            u_mask = self.assets.hitmasks['pipe'][0]
-            l_mask = self.assets.hitmasks['pipe'][1]
-
-            u_collide = self.pixel_collision(bird_rect, u_rect, bird_mask, u_mask)
-            l_collide = self.pixel_collision(bird_rect, l_rect, bird_mask, l_mask)
-
-            if u_collide or l_collide:
+            if (self.pixel_collision(bird_rect, u_rect, bird_mask, self.assets.hitmasks['pipe'][0]) or
+                self.pixel_collision(bird_rect, l_rect, bird_mask, self.assets.hitmasks['pipe'][1])):
                 return True, False
-
         return False, False
 
     def draw_score(self):
-        """Renders the player's current score in the center of the screen."""
         score_digits = [int(x) for x in list(str(self.score))]
         total_width = sum(self.assets.images['numbers'][digit].get_width() for digit in score_digits)
-
         x_offset = (Config.SCREENWIDTH - total_width) / 2
         for digit in score_digits:
             self.screen.blit(self.assets.images['numbers'][digit], (x_offset, Config.SCREENHEIGHT * 0.1))
@@ -115,6 +259,8 @@ class Game:
         self.bird.draw(self.screen, mode="menu")
         self.screen.blit(self.assets.images['message'], (msg_x, msg_y))
         self.ground.draw(self.screen)
+        self._buttons.clear()
+        self._draw_pixel_btn("II", pygame.Rect(10, 10, 38, 30), bg=(222, 216, 149))
 
     def _draw_play(self):
         self.screen.blit(self.assets.images['background'], (0, 0))
@@ -123,6 +269,8 @@ class Game:
         self.ground.draw(self.screen)
         self.draw_score()
         self.bird.draw(self.screen, mode="play")
+        self._buttons.clear()
+        self._draw_pixel_btn("II", pygame.Rect(10, 10, 38, 30), bg=(222, 216, 149))
 
     def _draw_gameover(self):
         self.screen.blit(self.assets.images['background'], (0, 0))
@@ -131,37 +279,36 @@ class Game:
         self.ground.draw(self.screen)
         self.draw_score()
         self.bird.draw(self.screen, mode="crash")
-        self.screen.blit(self.assets.images['gameover'], (50, 180))
-
-    def _quit(self):
-        self.lifecycle.shutdown()
-        pygame.quit()
-        sys.exit()
+        cx = Config.SCREENWIDTH // 2
+        self.screen.blit(self.assets.images['gameover'], (cx - self.assets.images['gameover'].get_width() // 2, 165))
+        self._buttons.clear()
+        if self.bird.y + self.bird.height >= Config.BASEY - 1:
+            best_s = self._small_font.render(f"BEST: {self.settings['best']}", True, (255, 255, 255))
+            self.screen.blit(best_s, best_s.get_rect(center=(cx, 232)))
+            self._draw_pixel_btn("RETRY", pygame.Rect(cx - 102, 260, 96, 42), bg=(116, 198, 78))
+            self._draw_pixel_btn("MENU", pygame.Rect(cx + 6, 260, 96, 42), bg=(247, 196, 56))
 
     def state_welcome(self):
-        """Loop for the main menu state."""
         self.bird = Bird(self.assets)
         self.ground = Ground(self.assets)
         self.score = 0
-
         msg_x = int((Config.SCREENWIDTH - self.assets.images['message'].get_width()) / 2)
         msg_y = int(Config.SCREENHEIGHT * 0.12)
         accum = 0.0
         step = 1.0 / 30.0
 
         while True:
-            res = self.lifecycle.wait_if_paused(
-                self.screen, self.clock, redraw_fn=lambda: self._draw_welcome(msg_x, msg_y)
-            )
-            if res == 'quit':
-                self._quit()
-            if res == 'resumed':
-                accum = 0.0
+            res = self.lifecycle.wait_if_paused(self.screen, self.clock, redraw_fn=lambda: self._draw_welcome(msg_x, msg_y))
+            if res == 'quit': self._quit()
+            if res == 'resumed': accum = 0.0
 
-            if self.check_input():
+            act = self.check_input()
+            if act in ('back', 'pause'):
+                return 'menu'
+            if act == 'flap':
                 self.assets.sounds['wing'].play()
                 self.bird.y += self.bird.shm_val
-                return
+                return 'play'
 
             accum += min(0.05, self.clock.tick(60) / 1000.0)
             while accum >= step:
@@ -173,24 +320,25 @@ class Game:
             pygame.display.update()
 
     def state_play(self):
-        """Loop for active gameplay state."""
         self.pipes = [
             PipePair(Config.SCREENWIDTH + 200, self.assets),
             PipePair(Config.SCREENWIDTH + 200 + (Config.SCREENWIDTH / 2), self.assets)
         ]
         accum = 0.0
-        step = 1.0 / 30.0
+        step = 1.0 / (24.0 if self.settings['mode'] == 'EASY' else 30.0)
 
         while True:
-            res = self.lifecycle.wait_if_paused(
-                self.screen, self.clock, redraw_fn=self._draw_play
-            )
-            if res == 'quit':
-                self._quit()
-            if res == 'resumed':
-                accum = 0.0
+            res = self.lifecycle.wait_if_paused(self.screen, self.clock, redraw_fn=self._draw_play)
+            if res == 'quit': self._quit()
+            if res == 'resumed': accum = 0.0
 
-            if self.check_input():
+            act = self.check_input()
+            if act in ('back', 'pause'):
+                self.lifecycle.user_paused = True
+                res = self.lifecycle.wait_if_paused(self.screen, self.clock, redraw_fn=self._draw_play, allow_tap_resume=True)
+                if res == 'quit': self._quit()
+                accum = 0.0
+            elif act == 'flap':
                 self.bird.flap()
 
             accum += min(0.05, self.clock.tick(60) / 1000.0)
@@ -199,30 +347,28 @@ class Game:
                 self.ground.update(speed=100)
                 for pipe in self.pipes:
                     pipe.update()
-
                 if len(self.pipes) > 0 and 0 < self.pipes[0].x < 5:
                     self.pipes.append(PipePair(Config.SCREENWIDTH + 10, self.assets))
-
                 if len(self.pipes) > 0 and self.pipes[0].x < -self.pipes[0].width:
                     self.pipes.pop(0)
-
                 bird_mid = self.bird.x + self.bird.width / 2
                 for pipe in self.pipes:
                     pipe_mid = pipe.x + pipe.width / 2
                     if pipe_mid <= bird_mid < pipe_mid + 4:
                         self.score += 1
                         self.assets.sounds['point'].play()
-
                 did_crash, self.ground_crash = self.check_crash()
                 if did_crash:
-                    return
+                    if self.score > self.settings['best']:
+                        self.settings['best'] = self.score
+                        self._save_settings()
+                    return 'gameover'
                 accum -= step
 
             self._draw_play()
             pygame.display.update()
 
     def state_game_over(self):
-        """Loop for the game over crash logic."""
         self.assets.sounds['hit'].play()
         if not self.ground_crash:
             self.assets.sounds['die'].play()
@@ -230,17 +376,23 @@ class Game:
         step = 1.0 / 30.0
 
         while True:
-            res = self.lifecycle.wait_if_paused(
-                self.screen, self.clock, redraw_fn=self._draw_gameover
-            )
-            if res == 'quit':
-                self._quit()
-            if res == 'resumed':
-                accum = 0.0
+            res = self.lifecycle.wait_if_paused(self.screen, self.clock, redraw_fn=self._draw_gameover)
+            if res == 'quit': self._quit()
+            if res == 'resumed': accum = 0.0
 
-            if self.check_input():
-                if self.bird.y + self.bird.height >= Config.BASEY - 1:
-                    return
+            for event in pygame.event.get():
+                if self.lifecycle.handle_event(event): continue
+                if event.type == QUIT: self._quit()
+                if is_back_event(event): return 'menu'
+                tap_pos = None
+                if event.type == FINGERUP and not is_edge_touch(event, bottom_margin=0.08, top_margin=0.03):
+                    tap_pos = (event.x * Config.SCREENWIDTH, event.y * Config.SCREENHEIGHT)
+                elif event.type == MOUSEBUTTONUP and not getattr(event, 'touch', False):
+                    tap_pos = event.pos
+                if tap_pos and self.bird.y + self.bird.height >= Config.BASEY - 1:
+                    hit = self._tap_button(*tap_pos)
+                    if hit == 'RETRY': return 'play'
+                    if hit == 'MENU': return 'menu'
 
             accum += min(0.05, self.clock.tick(60) / 1000.0)
             while accum >= step:
@@ -251,9 +403,19 @@ class Game:
             pygame.display.update()
 
     def run(self):
-        """Main lifecycle pipeline."""
+        """Main lifecycle pipeline: Main Menu -> Welcome -> Play -> Game Over -> Retry or Menu."""
+        mode = 'menu'
         while True:
-            self.assets.randomize_theme()
-            self.state_welcome()
-            self.state_play()
-            self.state_game_over()
+            if mode == 'menu':
+                self.assets.randomize_theme()
+                self.state_main_menu()
+                mode = self.state_welcome()
+            elif mode == 'play':
+                self.bird = Bird(self.assets)
+                self.ground = Ground(self.assets)
+                self.score = 0
+                mode = self.state_play()
+            elif mode == 'gameover':
+                mode = self.state_game_over()
+            else:
+                mode = 'menu'
