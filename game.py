@@ -13,7 +13,7 @@ class Game:
         self.clock = pygame.time.Clock()
         self.screen = pygame.display.set_mode(
             (Config.SCREENWIDTH, Config.SCREENHEIGHT), 
-            pygame.SCALED | pygame.FULLSCREEN
+            pygame.SCALED | pygame.FULLSCREEN | pygame.RESIZABLE
         )
         pygame.display.set_caption('Flappy Box')
         
