@@ -93,6 +93,8 @@ class Game:
 
         msg_x = int((Config.SCREENWIDTH - self.assets.images['message'].get_width()) / 2)
         msg_y = int(Config.SCREENHEIGHT * 0.12)
+        accum = 0.0
+        step = 1.0 / 30.0
 
         while True:
             if self.check_input():
@@ -100,8 +102,11 @@ class Game:
                 self.bird.y += self.bird.shm_val 
                 return
 
-            self.bird.update_menu()
-            self.ground.update(speed=4)
+            accum += min(0.05, self.clock.tick(60) / 1000.0)
+            while accum >= step:
+                self.bird.update_menu()
+                self.ground.update(speed=4)
+                accum -= step
 
             self.screen.blit(self.assets.images['background'], (0, 0))
             self.bird.draw(self.screen, mode="menu")
@@ -109,7 +114,6 @@ class Game:
             self.ground.draw(self.screen)
 
             pygame.display.update()
-            self.clock.tick(Config.FPS)
 
     def state_play(self):
         """Loop for active gameplay state."""
@@ -117,32 +121,37 @@ class Game:
             PipePair(Config.SCREENWIDTH + 200, self.assets),
             PipePair(Config.SCREENWIDTH + 200 + (Config.SCREENWIDTH / 2), self.assets)
         ]
+        accum = 0.0
+        step = 1.0 / 30.0
 
         while True:
             if self.check_input():
                 self.bird.flap()
 
-            self.bird.update_play()
-            self.ground.update(speed=100)
-            for pipe in self.pipes:
-                pipe.update()
+            accum += min(0.05, self.clock.tick(60) / 1000.0)
+            while accum >= step:
+                self.bird.update_play()
+                self.ground.update(speed=100)
+                for pipe in self.pipes:
+                    pipe.update()
 
-            if len(self.pipes) > 0 and 0 < self.pipes[0].x < 5:
-                self.pipes.append(PipePair(Config.SCREENWIDTH + 10, self.assets))
-            
-            if len(self.pipes) > 0 and self.pipes[0].x < -self.pipes[0].width:
-                self.pipes.pop(0)
+                if len(self.pipes) > 0 and 0 < self.pipes[0].x < 5:
+                    self.pipes.append(PipePair(Config.SCREENWIDTH + 10, self.assets))
+                
+                if len(self.pipes) > 0 and self.pipes[0].x < -self.pipes[0].width:
+                    self.pipes.pop(0)
 
-            bird_mid = self.bird.x + self.bird.width / 2
-            for pipe in self.pipes:
-                pipe_mid = pipe.x + pipe.width / 2
-                if pipe_mid <= bird_mid < pipe_mid + 4:
-                    self.score += 1
-                    self.assets.sounds['point'].play()
+                bird_mid = self.bird.x + self.bird.width / 2
+                for pipe in self.pipes:
+                    pipe_mid = pipe.x + pipe.width / 2
+                    if pipe_mid <= bird_mid < pipe_mid + 4:
+                        self.score += 1
+                        self.assets.sounds['point'].play()
 
-            did_crash, self.ground_crash = self.check_crash()
-            if did_crash:
-                return
+                did_crash, self.ground_crash = self.check_crash()
+                if did_crash:
+                    return
+                accum -= step
 
             self.screen.blit(self.assets.images['background'], (0, 0))
             for pipe in self.pipes:
@@ -152,20 +161,24 @@ class Game:
             self.bird.draw(self.screen, mode="play")
 
             pygame.display.update()
-            self.clock.tick(Config.FPS)
 
     def state_game_over(self):
         """Loop for the game over crash logic."""
         self.assets.sounds['hit'].play()
         if not self.ground_crash:
             self.assets.sounds['die'].play()
+        accum = 0.0
+        step = 1.0 / 30.0
 
         while True:
             if self.check_input():
                 if self.bird.y + self.bird.height >= Config.BASEY - 1:
                     return 
 
-            self.bird.update_crash(self.ground_crash)
+            accum += min(0.05, self.clock.tick(60) / 1000.0)
+            while accum >= step:
+                self.bird.update_crash(self.ground_crash)
+                accum -= step
 
             self.screen.blit(self.assets.images['background'], (0, 0))
             for pipe in self.pipes:
@@ -176,7 +189,6 @@ class Game:
             self.screen.blit(self.assets.images['gameover'], (50, 180))
 
             pygame.display.update()
-            self.clock.tick(Config.FPS)
 
     def run(self):
         """Main lifecycle pipeline."""
