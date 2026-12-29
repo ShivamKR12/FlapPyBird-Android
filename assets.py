@@ -45,6 +45,10 @@ class Assets:
         self.sounds['hit'] = pygame.mixer.Sound(self.resource_path('assets/audio/hit' + sound_ext))
         self.sounds['point'] = pygame.mixer.Sound(self.resource_path('assets/audio/point' + sound_ext))
         self.sounds['wing'] = pygame.mixer.Sound(self.resource_path('assets/audio/wing' + sound_ext))
+        try:
+            self.sounds['click'] = pygame.mixer.Sound(self.resource_path('assets/audio/click' + sound_ext))
+        except Exception:
+            pass
 
     def randomize_theme(self):
         """Randomizes background, bird, and pipes for a new game."""

@@ -34,6 +34,7 @@ class Game:
         self.score = 0
         self.ground_crash = False
         self._buttons = {}
+        self._pressed_pos = None
         self._title_font = pygame.font.Font(None, 48)
         self._btn_font = pygame.font.Font(None, 28)
         self._small_font = pygame.font.Font(None, 22)
@@ -91,12 +92,31 @@ class Game:
         return 0 <= py <= Config.BASEY
 
     def _draw_pixel_btn(self, label, rect, bg=(247, 196, 56), border=(60, 44, 24), text_col=(50, 34, 16)):
-        pygame.draw.rect(self.screen, border, rect.move(0, 3), 0, 6)
-        pygame.draw.rect(self.screen, bg, rect, 0, 6)
-        pygame.draw.rect(self.screen, border, rect, 2, 6)
+        pressed = bool(self._pressed_pos and rect.collidepoint(self._pressed_pos))
+        elev = 3
+        if pressed:
+            face = rect.move(0, elev)
+            bg_c = tuple(min(255, c + 24) for c in bg)
+        else:
+            pygame.draw.rect(self.screen, border, rect.move(0, elev), 0, 6)
+            face = rect
+            bg_c = bg
+        pygame.draw.rect(self.screen, bg_c, face, 0, 6)
+        # Crisp glossy sky-arcade top highlight strip
+        sheen = pygame.Rect(face.left + 4, face.top + 3, max(1, face.width - 8), max(3, face.height // 3))
+        pygame.draw.rect(self.screen, tuple(min(255, c + 30) for c in bg_c), sheen, 0, 4)
+        pygame.draw.rect(self.screen, border, face, 2, 6)
         txt = self._btn_font.render(label, True, text_col)
-        self.screen.blit(txt, txt.get_rect(center=rect.center))
+        self.screen.blit(txt, txt.get_rect(center=face.center))
         self._buttons[label] = rect
+
+    def _play_click(self):
+        snd = self.assets.sounds.get('click')
+        if snd and self.settings.get('sound', True):
+            try:
+                snd.play()
+            except Exception:
+                pass
 
     def _quit(self):
         self._save_settings()
@@ -174,13 +194,21 @@ class Game:
                         in_settings = False
                     else:
                         self._quit()
+                if event.type == FINGERDOWN and not is_edge_touch(event, bottom_margin=0.08, top_margin=0.03):
+                    self._pressed_pos = (event.x * Config.SCREENWIDTH, event.y * Config.SCREENHEIGHT)
+                elif event.type == MOUSEBUTTONDOWN and not getattr(event, 'touch', False):
+                    self._pressed_pos = event.pos
                 tap_pos = None
                 if event.type == FINGERUP and not is_edge_touch(event, bottom_margin=0.08, top_margin=0.03):
+                    self._pressed_pos = None
                     tap_pos = (event.x * Config.SCREENWIDTH, event.y * Config.SCREENHEIGHT)
                 elif event.type == MOUSEBUTTONUP and not getattr(event, 'touch', False):
+                    self._pressed_pos = None
                     tap_pos = event.pos
                 if tap_pos:
                     hit = self._tap_button(*tap_pos)
+                    if hit:
+                        self._play_click()
                     if in_settings:
                         if hit and hit.startswith("SOUND:"):
                             self.settings['sound'] = not self.settings['sound']
