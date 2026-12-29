@@ -7,7 +7,7 @@ from pygame.locals import *
 from config import Config
 from assets import Assets
 from entities import Bird, PipePair, Ground
-from android_lifecycle import LifecycleManager, is_back_event, is_edge_touch
+from android_lifecycle import LifecycleManager, is_back_event, is_edge_touch, open_url
 
 
 class Game:
@@ -37,6 +37,14 @@ class Game:
         self._title_font = pygame.font.Font(None, 48)
         self._btn_font = pygame.font.Font(None, 28)
         self._small_font = pygame.font.Font(None, 22)
+        self._social_icons = {}
+        _base = os.path.dirname(os.path.abspath(__file__))
+        for _k in ('itch', 'github'):
+            try:
+                _s = pygame.image.load(os.path.join(_base, 'assets', 'social', f'{_k}.png')).convert_alpha()
+                self._social_icons[_k] = pygame.transform.scale(_s, (34, 34))
+            except Exception:
+                pass
 
         self.lifecycle = LifecycleManager(
             has_audio=True,
@@ -139,6 +147,15 @@ class Game:
                 self._draw_pixel_btn("PLAY", pygame.Rect(cx - 92, 196, 184, 46), bg=(116, 198, 78))
                 self._draw_pixel_btn("SETTINGS", pygame.Rect(cx - 92, 256, 184, 46), bg=(247, 196, 56))
                 self._draw_pixel_btn("QUIT", pygame.Rect(cx - 92, 316, 184, 46), bg=(232, 98, 76), text_col=(255, 255, 255))
+                # Bespoke pixel-art itch.io & GitHub badges cleanly below QUIT (above ground bar)
+                if 'itch' in self._social_icons:
+                    _ir = self._social_icons['itch'].get_rect(center=(cx - 32, 384))
+                    self.screen.blit(self._social_icons['itch'], _ir)
+                    self._buttons['__ITCH__'] = _ir.inflate(10, 10)
+                if 'github' in self._social_icons:
+                    _gr = self._social_icons['github'].get_rect(center=(cx + 32, 384))
+                    self.screen.blit(self._social_icons['github'], _gr)
+                    self._buttons['__GITHUB__'] = _gr.inflate(10, 10)
 
         while True:
             res = self.lifecycle.wait_if_paused(self.screen, self.clock, redraw_fn=draw)
@@ -185,6 +202,10 @@ class Game:
                             in_settings = True
                         elif hit == "QUIT":
                             self._quit()
+                        elif hit == "__ITCH__":
+                            open_url('https://shivamkr12.itch.io/')
+                        elif hit == "__GITHUB__":
+                            open_url('https://github.com/ShivamKR12/FlapPyBird-Android')
 
             accum += min(0.05, self.clock.tick(60) / 1000.0)
             while accum >= step:
