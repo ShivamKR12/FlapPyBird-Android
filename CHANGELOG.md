@@ -8,6 +8,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and vers
 ### Added
 - Complete version control & release governance (`.gitignore`, `.gitattributes`, `VERSIONING.md`, `CONTRIBUTING.md`, `CHANGELOG.md`).
 
+## [2.2.0] - 2026-12-30
+
+### Changed & Fixed
+- Seamless edge-to-edge sky-blue top and sandy-ground bottom wings (zero black letterbox bars or seams).
+- Removed Flappy Bird from the Main Menu background.
+- `RETRY` on Game Over now returns to the Get Started (`welcome`) screen before launching active play.
+- Removed `pygame.RESIZABLE` and added unified `_rebind_display()` on resume in all game states so locking/unlocking the phone no longer shrinks the game into 4 black bezels.
+
 ## [2.1.0] - 2026-12-30
 
 ### Changed & Added

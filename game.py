@@ -16,10 +16,18 @@ class Game:
     def __init__(self):
         pygame.init()
         self.clock = pygame.time.Clock()
-        self.screen = pygame.display.set_mode(
-            (Config.SCREENWIDTH, Config.SCREENHEIGHT),
-            pygame.SCALED | pygame.FULLSCREEN | pygame.RESIZABLE
-        )
+        # Never pass pygame.RESIZABLE with SCALED|FULLSCREEN — prevents Android
+        # from shrinking the viewport into 4 black bezels after lock/unlock!
+        _info = pygame.display.Info()
+        _pw = _info.current_w if _info.current_w > 0 else 1080
+        _ph = _info.current_h if _info.current_h > 0 else 2340
+        self.full_w = Config.SCREENWIDTH
+        self.full_h = max(Config.SCREENHEIGHT, int(round(Config.SCREENWIDTH * (_ph / float(_pw))))) if _ph > _pw else Config.SCREENHEIGHT
+        self.view_ox = (self.full_w - Config.SCREENWIDTH) // 2
+        self.view_oy = (self.full_h - Config.SCREENHEIGHT) // 2
+        self._window = pygame.display.set_mode((self.full_w, self.full_h), pygame.SCALED | pygame.FULLSCREEN)
+        self.screen = self._window.subsurface((self.view_ox, self.view_oy, Config.SCREENWIDTH, Config.SCREENHEIGHT))
+        self._paint_outer_wings()
         pygame.display.set_caption('Flappy Box')
 
         self.assets = Assets()
@@ -50,9 +58,15 @@ class Game:
         self.lifecycle = LifecycleManager(
             has_audio=True,
             on_pause=self._save_settings,
+            on_resume=self._rebind_display,
             on_volume_scale=lambda _s: self._apply_audio(),
         )
         self._apply_audio()
+
+    def _rebind_display(self):
+        self._window = pygame.display.set_mode((self.full_w, self.full_h), pygame.SCALED | pygame.FULLSCREEN)
+        self.screen = self._window.subsurface((self.view_ox, self.view_oy, Config.SCREENWIDTH, Config.SCREENHEIGHT))
+        self._paint_outer_wings()
 
     def _load_settings(self):
         defaults = {'sound': True, 'mode': 'CLASSIC', 'best': 0}
@@ -84,11 +98,23 @@ class Game:
             except Exception:
                 pass
 
+    def _paint_outer_wings(self):
+        # Seamless sky blue top extension & sandy ground bottom extension (zero black bars or seams!)
+        self._window.fill((78, 192, 202))
+        if self.view_oy > 0:
+            bottom_y = self.view_oy + Config.SCREENHEIGHT
+            pygame.draw.rect(self._window, (222, 216, 149), (0, bottom_y, self.full_w, self.full_h - bottom_y))
+
+    def _to_game_xy(self, event):
+        if hasattr(event, 'x') and hasattr(event, 'y'):
+            return (event.x * self.full_w - self.view_ox, event.y * self.full_h - self.view_oy)
+        return (event.pos[0] - self.view_ox, event.pos[1] - self.view_oy)
+
     def _is_valid_game_touch(self, event):
         """Accept only touches inside the active playfield (above nav bar gesture zone)."""
-        if is_edge_touch(event, bottom_margin=0.13, top_margin=0.04):
+        if is_edge_touch(event, bottom_margin=0.09, top_margin=0.03):
             return False
-        py = event.y * Config.SCREENHEIGHT
+        _, py = self._to_game_xy(event)
         return 0 <= py <= Config.BASEY
 
     def _draw_pixel_btn(self, label, rect, bg=(247, 196, 56), border=(60, 44, 24), text_col=(50, 34, 16)):
@@ -141,7 +167,6 @@ class Game:
 
         def draw():
             self.screen.blit(self.assets.images['background'], (0, 0))
-            self.bird.draw(self.screen, mode="menu")
             self.ground.draw(self.screen)
             cx = Config.SCREENWIDTH // 2
             self._buttons.clear()
@@ -182,6 +207,7 @@ class Game:
             if res == 'quit':
                 self._quit()
             if res == 'resumed':
+                self._rebind_display()
                 accum = 0.0
 
             for event in pygame.event.get():
@@ -194,17 +220,17 @@ class Game:
                         in_settings = False
                     else:
                         self._quit()
-                if event.type == FINGERDOWN and not is_edge_touch(event, bottom_margin=0.08, top_margin=0.03):
-                    self._pressed_pos = (event.x * Config.SCREENWIDTH, event.y * Config.SCREENHEIGHT)
+                if event.type == FINGERDOWN and not is_edge_touch(event, bottom_margin=0.06, top_margin=0.02):
+                    self._pressed_pos = self._to_game_xy(event)
                 elif event.type == MOUSEBUTTONDOWN and not getattr(event, 'touch', False):
-                    self._pressed_pos = event.pos
+                    self._pressed_pos = self._to_game_xy(event)
                 tap_pos = None
-                if event.type == FINGERUP and not is_edge_touch(event, bottom_margin=0.08, top_margin=0.03):
+                if event.type == FINGERUP and not is_edge_touch(event, bottom_margin=0.06, top_margin=0.02):
                     self._pressed_pos = None
-                    tap_pos = (event.x * Config.SCREENWIDTH, event.y * Config.SCREENHEIGHT)
+                    tap_pos = self._to_game_xy(event)
                 elif event.type == MOUSEBUTTONUP and not getattr(event, 'touch', False):
                     self._pressed_pos = None
-                    tap_pos = event.pos
+                    tap_pos = self._to_game_xy(event)
                 if tap_pos:
                     hit = self._tap_button(*tap_pos)
                     if hit:
@@ -256,13 +282,13 @@ class Game:
             if event.type == KEYDOWN and event.key in (K_SPACE, K_UP):
                 return 'flap'
             if event.type == MOUSEBUTTONDOWN and not getattr(event, 'touch', False):
-                if self._buttons.get('II') and self._buttons['II'].inflate(10, 10).collidepoint(event.pos):
+                mx, my = self._to_game_xy(event)
+                if self._buttons.get('II') and self._buttons['II'].inflate(10, 10).collidepoint((mx, my)):
                     return 'pause'
-                if 0 <= event.pos[1] <= Config.BASEY:
+                if 0 <= my <= Config.BASEY:
                     return 'flap'
             if event.type == FINGERDOWN:
-                px = event.x * Config.SCREENWIDTH
-                py = event.y * Config.SCREENHEIGHT
+                px, py = self._to_game_xy(event)
                 if self._buttons.get('II') and self._buttons['II'].inflate(14, 14).collidepoint(px, py):
                     return 'pause'
                 if self._is_valid_game_touch(event):
@@ -349,7 +375,9 @@ class Game:
         while True:
             res = self.lifecycle.wait_if_paused(self.screen, self.clock, redraw_fn=lambda: self._draw_welcome(msg_x, msg_y))
             if res == 'quit': self._quit()
-            if res == 'resumed': accum = 0.0
+            if res == 'resumed':
+                self._rebind_display()
+                accum = 0.0
 
             act = self.check_input()
             if act in ('back', 'pause'):
@@ -379,7 +407,9 @@ class Game:
         while True:
             res = self.lifecycle.wait_if_paused(self.screen, self.clock, redraw_fn=self._draw_play)
             if res == 'quit': self._quit()
-            if res == 'resumed': accum = 0.0
+            if res == 'resumed':
+                self._rebind_display()
+                accum = 0.0
 
             act = self.check_input()
             if act in ('back', 'pause'):
@@ -427,20 +457,22 @@ class Game:
         while True:
             res = self.lifecycle.wait_if_paused(self.screen, self.clock, redraw_fn=self._draw_gameover)
             if res == 'quit': self._quit()
-            if res == 'resumed': accum = 0.0
+            if res == 'resumed':
+                self._rebind_display()
+                accum = 0.0
 
             for event in pygame.event.get():
                 if self.lifecycle.handle_event(event): continue
                 if event.type == QUIT: self._quit()
                 if is_back_event(event): return 'menu'
                 tap_pos = None
-                if event.type == FINGERUP and not is_edge_touch(event, bottom_margin=0.08, top_margin=0.03):
-                    tap_pos = (event.x * Config.SCREENWIDTH, event.y * Config.SCREENHEIGHT)
+                if event.type == FINGERUP and not is_edge_touch(event, bottom_margin=0.06, top_margin=0.02):
+                    tap_pos = self._to_game_xy(event)
                 elif event.type == MOUSEBUTTONUP and not getattr(event, 'touch', False):
-                    tap_pos = event.pos
+                    tap_pos = self._to_game_xy(event)
                 if tap_pos and self.bird.y + self.bird.height >= Config.BASEY - 1:
                     hit = self._tap_button(*tap_pos)
-                    if hit == 'RETRY': return 'play'
+                    if hit == 'RETRY': return 'welcome'
                     if hit == 'MENU': return 'menu'
 
             accum += min(0.05, self.clock.tick(60) / 1000.0)
@@ -452,12 +484,14 @@ class Game:
             pygame.display.update()
 
     def run(self):
-        """Main lifecycle pipeline: Main Menu -> Welcome -> Play -> Game Over -> Retry or Menu."""
+        """Main lifecycle pipeline: Main Menu -> Welcome -> Play -> Game Over -> Retry (Welcome) or Menu."""
         mode = 'menu'
         while True:
             if mode == 'menu':
                 self.assets.randomize_theme()
                 self.state_main_menu()
+                mode = self.state_welcome()
+            elif mode == 'welcome':
                 mode = self.state_welcome()
             elif mode == 'play':
                 self.bird = Bird(self.assets)
