@@ -117,21 +117,21 @@ class Game:
         _, py = self._to_game_xy(event)
         return 0 <= py <= Config.BASEY
 
-    def _draw_pixel_btn(self, label, rect, bg=(247, 196, 56), border=(60, 44, 24), text_col=(50, 34, 16)):
+    def _draw_pixel_btn(self, label, rect, bg=(72, 174, 218), border=(255, 255, 255), text_col=(255, 255, 255)):
         pressed = bool(self._pressed_pos and rect.collidepoint(self._pressed_pos))
         elev = 3
+        lip = tuple(max(0, c - 36) for c in bg)
         if pressed:
             face = rect.move(0, elev)
-            bg_c = tuple(min(255, c + 24) for c in bg)
+            bg_c = tuple(min(255, c + 18) for c in bg)
         else:
-            pygame.draw.rect(self.screen, border, rect.move(0, elev), 0, 6)
+            pygame.draw.rect(self.screen, lip, rect.move(0, elev), 0, 7)
             face = rect
             bg_c = bg
-        pygame.draw.rect(self.screen, bg_c, face, 0, 6)
-        # Crisp glossy sky-arcade top highlight strip
+        pygame.draw.rect(self.screen, bg_c, face, 0, 7)
         sheen = pygame.Rect(face.left + 4, face.top + 3, max(1, face.width - 8), max(3, face.height // 3))
-        pygame.draw.rect(self.screen, tuple(min(255, c + 30) for c in bg_c), sheen, 0, 4)
-        pygame.draw.rect(self.screen, border, face, 2, 6)
+        pygame.draw.rect(self.screen, tuple(min(255, c + 24) for c in bg_c), sheen, 0, 4)
+        pygame.draw.rect(self.screen, border, face, 2, 7)
         txt = self._btn_font.render(label, True, text_col)
         self.screen.blit(txt, txt.get_rect(center=face.center))
         self._buttons[label] = rect
@@ -173,25 +173,26 @@ class Game:
 
             if in_settings:
                 card = pygame.Rect(cx - 122, 92, 244, 290)
-                pygame.draw.rect(self.screen, (222, 216, 149), card, 0, 10)
-                pygame.draw.rect(self.screen, (84, 56, 30), card, 3, 10)
-                t = self._title_font.render("SETTINGS", True, (74, 48, 22))
+                pygame.draw.rect(self.screen, (186, 178, 122), card.move(0, 4), 0, 12)
+                pygame.draw.rect(self.screen, (250, 246, 224), card, 0, 12)
+                pygame.draw.rect(self.screen, (112, 162, 134), card, 3, 12)
+                t = self._title_font.render("SETTINGS", True, (46, 98, 114))
                 self.screen.blit(t, t.get_rect(center=(cx, 128)))
-                self._draw_pixel_btn(f"SOUND: {'ON' if self.settings['sound'] else 'OFF'}", pygame.Rect(cx - 102, 162, 204, 42))
-                self._draw_pixel_btn(f"MODE: {self.settings['mode']}", pygame.Rect(cx - 102, 216, 204, 42), bg=(116, 198, 78))
-                self._draw_pixel_btn(f"RESET BEST ({self.settings['best']})", pygame.Rect(cx - 102, 270, 204, 42), bg=(232, 122, 82), text_col=(255, 255, 255))
-                self._draw_pixel_btn("BACK", pygame.Rect(cx - 72, 326, 144, 40), bg=(190, 180, 140))
+                self._draw_pixel_btn(f"SOUND: {'ON' if self.settings['sound'] else 'OFF'}", pygame.Rect(cx - 102, 162, 204, 42), bg=(72, 174, 218))
+                self._draw_pixel_btn(f"MODE: {self.settings['mode']}", pygame.Rect(cx - 102, 216, 204, 42), bg=(96, 186, 86))
+                self._draw_pixel_btn(f"RESET BEST ({self.settings['best']})", pygame.Rect(cx - 102, 270, 204, 42), bg=(232, 108, 92))
+                self._draw_pixel_btn("BACK", pygame.Rect(cx - 72, 326, 144, 40), bg=(236, 234, 214), border=(112, 142, 124), text_col=(48, 74, 62))
             else:
-                sh = self._title_font.render("FLAPPY BOX", True, (50, 34, 16))
-                fg = self._title_font.render("FLAPPY BOX", True, (255, 244, 150))
+                sh = self._title_font.render("FLAPPY BOX", True, (56, 146, 162))
+                fg = self._title_font.render("FLAPPY BOX", True, (255, 255, 255))
                 tr = fg.get_rect(center=(cx, 92))
                 self.screen.blit(sh, tr.move(3, 3))
                 self.screen.blit(fg, tr)
                 best_s = self._small_font.render(f"BEST: {self.settings['best']}", True, (255, 255, 255))
                 self.screen.blit(best_s, best_s.get_rect(center=(cx, 128)))
-                self._draw_pixel_btn("PLAY", pygame.Rect(cx - 92, 196, 184, 46), bg=(116, 198, 78))
-                self._draw_pixel_btn("SETTINGS", pygame.Rect(cx - 92, 256, 184, 46), bg=(247, 196, 56))
-                self._draw_pixel_btn("QUIT", pygame.Rect(cx - 92, 316, 184, 46), bg=(232, 98, 76), text_col=(255, 255, 255))
+                self._draw_pixel_btn("PLAY", pygame.Rect(cx - 92, 196, 184, 46), bg=(96, 186, 86))
+                self._draw_pixel_btn("SETTINGS", pygame.Rect(cx - 92, 256, 184, 46), bg=(72, 174, 218))
+                self._draw_pixel_btn("QUIT", pygame.Rect(cx - 92, 316, 184, 46), bg=(232, 98, 86))
                 # Bespoke pixel-art itch.io & GitHub badges cleanly below QUIT (above ground bar)
                 if 'itch' in self._social_icons:
                     _ir = self._social_icons['itch'].get_rect(center=(cx - 32, 384))
@@ -335,7 +336,7 @@ class Game:
         self.screen.blit(self.assets.images['message'], (msg_x, msg_y))
         self.ground.draw(self.screen)
         self._buttons.clear()
-        self._draw_pixel_btn("II", pygame.Rect(10, 10, 38, 30), bg=(222, 216, 149))
+        self._draw_pixel_btn("II", pygame.Rect(10, 10, 38, 30), bg=(248, 252, 244), border=(92, 148, 128), text_col=(48, 92, 86))
 
     def _draw_play(self):
         self.screen.blit(self.assets.images['background'], (0, 0))
@@ -345,7 +346,7 @@ class Game:
         self.draw_score()
         self.bird.draw(self.screen, mode="play")
         self._buttons.clear()
-        self._draw_pixel_btn("II", pygame.Rect(10, 10, 38, 30), bg=(222, 216, 149))
+        self._draw_pixel_btn("II", pygame.Rect(10, 10, 38, 30), bg=(248, 252, 244), border=(92, 148, 128), text_col=(48, 92, 86))
 
     def _draw_gameover(self):
         self.screen.blit(self.assets.images['background'], (0, 0))
@@ -360,8 +361,8 @@ class Game:
         if self.bird.y + self.bird.height >= Config.BASEY - 1:
             best_s = self._small_font.render(f"BEST: {self.settings['best']}", True, (255, 255, 255))
             self.screen.blit(best_s, best_s.get_rect(center=(cx, 232)))
-            self._draw_pixel_btn("RETRY", pygame.Rect(cx - 102, 260, 96, 42), bg=(116, 198, 78))
-            self._draw_pixel_btn("MENU", pygame.Rect(cx + 6, 260, 96, 42), bg=(247, 196, 56))
+            self._draw_pixel_btn("RETRY", pygame.Rect(cx - 102, 260, 96, 42), bg=(96, 186, 86))
+            self._draw_pixel_btn("MENU", pygame.Rect(cx + 6, 260, 96, 42), bg=(72, 174, 218))
 
     def state_welcome(self):
         self.bird = Bird(self.assets)
